@@ -345,22 +345,180 @@ UI_TABLE_SHRINK_MIN=14
 # muted and skipped when every header is empty. Links wrap the text only, never
 # the padding. Rows carry UI_ROW_MARK (header: UI_HEAD_MARK) so the dashboard
 # can trim them to fit the terminal height.
+#
+# Inside ui_table_group the table is only recorded: a slot line stands in for
+# it until the group renders every table together.
 ui_table() {
-  local indent="$1" width="$2"; shift 2
-  local heads=() rights=() widths=() shrinks=() flex=-1 spec n=0 has_head=false
+  local rows=''
+  IFS= read -rd '' rows || true
+  rows="${rows%$'\n'}"
+  if [[ -n ${UI_TABLE_GROUP_DIR:-} ]]; then
+    local id="$BASHPID$RANDOM"
+    printf '%s\n' "$@" >"$UI_TABLE_GROUP_DIR/$id.spec"
+    printf '%s' "$rows" >"$UI_TABLE_GROUP_DIR/$id.rows"
+    printf '%s%s\n' "$UI_TABLE_SLOT" "$id"
+    return 0
+  fi
+  local tspecs=() trows=("$rows") rendered=()
+  printf -v 'tspecs[0]' '%s\n' "$@"
+  _ui_table_layout
+  printf '%s' "${rendered[0]}"
+}
 
-  for spec in "$@"; do
-    heads+=("${spec%%:*}")
+# Stands in for a recorded table inside ui_table_group: "<mark><id>".
+UI_TABLE_SLOT="${UI_PANEL_MARK}S"
+
+# ui_table_group <fn> [args]... — run fn and align the columns of every
+# ui_table it prints, so a component's sections read as one grid. Leading
+# columns every table shares (same position) take the widest width among them,
+# and every flex column starts at the same x: a table with fewer columns before
+# its flex column gets the difference as a gap. Returns fn's status.
+ui_table_group() {
+  local dir rc=0 line id t=0
+  if ! dir=$(mktemp -d "${TMPDIR:-/tmp}/ui_table.XXXXXX"); then
+    "$@"
+    return
+  fi
+  UI_TABLE_GROUP_DIR="$dir" "$@" >"$dir/out" || rc=$?
+
+  local tspecs=() trows=() rendered=() spec rows
+  local -A index=()
+  while IFS= read -r line; do
+    if [[ $line != "$UI_TABLE_SLOT"* ]]; then continue; fi
+    id="${line#"$UI_TABLE_SLOT"}"
+    spec=$(<"$dir/$id.spec")
+    rows=$(<"$dir/$id.rows")
+    tspecs+=("$spec"$'\n')
+    trows+=("$rows")
+    index[$id]=$t
+    t=$(( t + 1 ))
+  done <"$dir/out"
+  if (( t > 0 )); then _ui_table_layout; fi
+
+  while IFS= read -r line; do
+    if [[ $line == "$UI_TABLE_SLOT"* ]]; then
+      printf '%s' "${rendered[${index[${line#"$UI_TABLE_SLOT"}]}]}"
+    else
+      printf '%s\n' "$line"
+    fi
+  done <"$dir/out"
+  rm -rf "$dir"
+  return "$rc"
+}
+
+# _ui_table_layout — size and render the caller's tables together. Reads
+# tspecs[] ("<indent>\n<width>\n<col_spec>\n"...) and trows[]; fills rendered[]
+# (bash dynamic scope).
+_ui_table_layout() {
+  local nt=${#tspecs[@]} t c common=-1 grew
+  local -a t_k=() t_flex=() t_indent=() t_width=() t_title=() t_post=() t_span=()
+  local -a W=() W_shrink=() W_floor=()
+  local -A w=() w_shrink=() w_floor=()
+  local indent width heads rights widths shrinks colors texts urls flex n r has_head
+
+  # Natural widths per table. k = columns before flex (all of them without one).
+  for (( t = 0; t < nt; t++ )); do
+    _ui_table_load "$t"
+    t_indent[t]=$indent; t_width[t]=$width; t_flex[t]=$flex
+    t_k[t]=$n; t_title[t]=0; t_post[t]=0
+    if (( flex >= 0 )); then t_k[t]=$flex; t_title[t]=${widths[flex]}; fi
+    for (( c = 0; c < n; c++ )); do
+      w[$t,$c]=${widths[c]}
+      w_floor[$t,$c]=$UI_TABLE_SHRINK_MIN
+      if (( ${#heads[c]} > UI_TABLE_SHRINK_MIN )); then w_floor[$t,$c]=${#heads[c]}; fi
+      if (( flex >= 0 && c > flex )); then t_post[t]=$(( t_post[t] + 2 + widths[c] )); fi
+    done
+    for c in ${shrinks[@]+"${shrinks[@]}"}; do w_shrink[$t,$c]=1; done
+    if (( common < 0 || t_k[t] < common )); then common=${t_k[t]}; fi
+  done
+
+  # Shared leading columns: widest wins; shrinkable if any table says so.
+  for (( c = 0; c < common; c++ )); do
+    W[c]=0; W_shrink[c]=0; W_floor[c]=0
+    for (( t = 0; t < nt; t++ )); do
+      if (( w[$t,$c] > W[c] )); then W[c]=${w[$t,$c]}; fi
+      if (( w_floor[$t,$c] > W_floor[c] )); then W_floor[c]=${w_floor[$t,$c]}; fi
+      if [[ -n ${w_shrink[$t,$c]:-} ]]; then W_shrink[c]=1; fi
+    done
+  done
+
+  # Shrink one cell at a time until every flex column fits: shared columns
+  # first, then the extra columns of whichever table sets the flex start.
+  local start need p
+  while :; do
+    start=0
+    for (( t = 0; t < nt; t++ )); do
+      p=$(( t_indent[t] + 2 * t_k[t] ))
+      for (( c = 0; c < t_k[t]; c++ )); do
+        if (( c < common )); then p=$(( p + W[c] )); else p=$(( p + w[$t,$c] )); fi
+      done
+      t_span[t]=$p
+      if (( p > start )); then start=$p; fi
+    done
+    need=0
+    for (( t = 0; t < nt; t++ )); do
+      if (( t_flex[t] < 0 )); then continue; fi
+      p=$(( t_title[t] - (t_width[t] - start - t_post[t]) ))
+      if (( p > need )); then need=$p; fi
+    done
+    if (( need <= 0 )); then break; fi
+    grew=false
+    for (( c = 0; c < common; c++ )); do
+      if (( W_shrink[c] && W[c] > W_floor[c] )); then
+        W[c]=$(( W[c] - 1 )); grew=true; break
+      fi
+    done
+    if [[ $grew == false ]]; then
+      for (( t = 0; t < nt; t++ )); do
+        if (( t_span[t] < start )); then continue; fi
+        for (( c = common; c < t_k[t]; c++ )); do
+          if [[ -n ${w_shrink[$t,$c]:-} ]] && (( w[$t,$c] > w_floor[$t,$c] )); then
+            w[$t,$c]=$(( w[$t,$c] - 1 )); grew=true; break
+          fi
+        done
+      done
+    fi
+    if [[ $grew == false ]]; then break; fi
+  done
+
+  local avail
+  for (( t = 0; t < nt; t++ )); do
+    _ui_table_load "$t"
+    for (( c = 0; c < n; c++ )); do
+      if (( c < common )); then widths[c]=${W[c]}; else widths[c]=${w[$t,$c]}; fi
+    done
+    if (( flex >= 0 )); then
+      avail=$(( width - start - t_post[t] ))
+      if (( avail < 8 )); then avail=8; fi
+      if (( widths[flex] > avail )); then widths[flex]=$avail; fi
+    fi
+    _ui_table_print $(( start - t_span[t] ))
+    rendered[t]=$UI_REPLY
+  done
+}
+
+# _ui_table_load <t> — parse tspecs[t] / trows[t] into the caller's locals:
+# indent width heads rights widths shrinks flex n has_head colors texts urls r.
+_ui_table_load() {
+  local -a spec
+  mapfile -t spec <<<"${tspecs[$1]%$'\n'}"
+  indent=${spec[0]}; width=${spec[1]}
+  heads=(); rights=(); widths=(); shrinks=(); flex=-1; n=0; has_head=false
+  local s
+  for s in "${spec[@]:2}"; do
+    heads+=("${s%%:*}")
     rights+=(false)
-    if [[ $spec == *:r* ]]; then rights[n]=true; fi
-    if [[ $spec == *:flex* ]]; then flex=$n; fi
-    if [[ $spec == *:shrink* ]]; then shrinks+=("$n"); fi
+    if [[ $s == *:r* ]]; then rights[n]=true; fi
+    if [[ $s == *:flex* ]]; then flex=$n; fi
+    if [[ $s == *:shrink* ]]; then shrinks+=("$n"); fi
     widths+=("${#heads[n]}")
     if [[ -n ${heads[n]} ]]; then has_head=true; fi
     n=$(( n + 1 ))
   done
 
-  local colors=() texts=() urls=() line cells cell rest text c r=0
+  colors=(); texts=(); urls=(); r=0
+  if [[ -z ${trows[$1]} ]]; then return 0; fi
+  local line cells cell rest text c
   while IFS= read -r line; do
     IFS=$'\t' read -ra cells <<<"$line"
     for (( c = 0; c < n; c++ )); do
@@ -374,55 +532,40 @@ ui_table() {
       if (( UI_REPLY > widths[c] )); then widths[c]=$UI_REPLY; fi
     done
     r=$(( r + 1 ))
-  done
+  done <<<"${trows[$1]}"
+}
 
-  # Fit the flex column into what the fixed columns leave over.
-  if (( flex >= 0 )); then
-    local used=$(( indent + 2 * (n - 1) )) avail
-    for (( c = 0; c < n; c++ )); do
-      if (( c != flex )); then used=$(( used + widths[c] )); fi
-    done
-    avail=$(( width - used ))
-    local floor give
-    for c in ${shrinks[@]+"${shrinks[@]}"}; do
-      if (( avail >= widths[flex] )); then break; fi
-      floor=$UI_TABLE_SHRINK_MIN
-      if (( ${#heads[c]} > floor )); then floor=${#heads[c]}; fi
-      give=$(( widths[c] - floor ))
-      if (( give > widths[flex] - avail )); then give=$(( widths[flex] - avail )); fi
-      if (( give > 0 )); then
-        widths[c]=$(( widths[c] - give ))
-        avail=$(( avail + give ))
-      fi
-    done
-    if (( avail < 8 )); then avail=8; fi
-    if (( widths[flex] > avail )); then widths[flex]=$avail; fi
-  fi
-
-  local pad_indent out i row
+# _ui_table_print <gap> — UI_REPLY: the loaded table's lines, gap extra spaces
+# before the flex column. Reads _ui_table_load's locals.
+_ui_table_print() {
+  local gap_pad pad_indent out all='' c i row
+  printf -v gap_pad '%*s' "$1" ''
   printf -v pad_indent '%*s' "$indent" ''
 
   if [[ $has_head == true ]]; then
     out="$UI_HEAD_MARK$pad_indent$UI_MUTED"
     for (( c = 0; c < n; c++ )); do
+      if (( c == flex )); then out+="$gap_pad"; fi
       _ui_table_fit "${heads[c]}" "${widths[c]}" "${rights[c]}" $(( c == n - 1 ))
       out+="$UI_REPLY"
       if (( c < n - 1 )); then out+='  '; fi
     done
-    printf '%s%s\n' "${out%"${out##*[! ]}"}" "$UI_RESET"
+    all+="${out%"${out##*[! ]}"}$UI_RESET"$'\n'
   fi
 
   for (( row = 0; row < r; row++ )); do
     out="$UI_ROW_MARK$pad_indent"
     for (( c = 0; c < n; c++ )); do
+      if (( c == flex )); then out+="$gap_pad"; fi
       i=$(( row * n + c ))
       _ui_table_cell "${colors[i]}" "${texts[i]}" "${urls[i]}" \
         "${widths[c]}" "${rights[c]}" $(( c == n - 1 ))
       out+="$UI_REPLY"
       if (( c < n - 1 )); then out+='  '; fi
     done
-    printf '%s\n' "$out"
+    all+="$out"$'\n'
   done
+  UI_REPLY=$all
 }
 
 # _ui_visible_len <text> — UI_REPLY: on-screen width of text.

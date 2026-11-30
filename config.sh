@@ -19,20 +19,14 @@ DASHBOARD_REFRESH_MINUTES=5
 DASHBOARD_REFRESH_TIMEOUT_SECONDS=60
 
 # --- Layout ------------------------------------------------------------------
-# Terminal width (columns) from which panels sit in side-by-side columns
-# (GitHub left; Jira and Homebrew stacked right). Narrower terminals stack every
-# panel full width.
-DASHBOARD_WIDE_COLUMNS=140
-
-# Share of the width the first (GitHub) column gets in the wide layout.
-DASHBOARD_MAIN_PERCENT=55
+# Every panel spans the full terminal width, stacked GitHub → Jira → Homebrew.
 
 # Trim table rows ("+N more") so the whole dashboard fits the terminal height.
 DASHBOARD_FIT_HEIGHT=true
 
 # Homebrew as one line of names per feature instead of the installed → latest
-# table.
-BREW_COMPACT=false
+# table. Saves rows for the issue tables in the full-width stack.
+BREW_COMPACT=true
 
 # Scope the GitHub "My issues" feature to one owner/repo (e.g. your team's
 # issue tracker). Empty = open issues assigned to you in every repo. Set it in
