@@ -10,11 +10,9 @@
 # Components publish numbers with ui_metric; the pulse strip on top is drawn
 # from them in the foreground once every worker is in.
 #
-# Each body component is drawn in a rounded panel. Once the terminal is
-# DASHBOARD_WIDE_COLUMNS wide, panels stack into side-by-side columns
-# (DASHBOARD_COLUMN); narrower terminals stack them all in one. Table rows are
-# trimmed ("+N more") so the frame fits the terminal height. A resize triggers
-# a refresh at the new size.
+# Each body component is drawn in a full-width rounded panel, stacked top to
+# bottom in registry order. Table rows are trimmed ("+N more") so the frame
+# fits the terminal height. A resize triggers a refresh at the new size.
 
 set -euo pipefail
 
@@ -59,22 +57,19 @@ DASHBOARD_LINES=0             # terminal height; 0 = unknown, nothing is trimmed
 
 # Registry. Order here is priority order on screen: what needs me first. Body
 # components render a panel; status components render inline into the status
-# bar. DASHBOARD_COLUMN says which column a panel stacks into on wide
-# terminals; narrow terminals stack everything in one.
+# bar.
 DASHBOARD_BODY=()
 DASHBOARD_STATUS=()
 DASHBOARD_PULSE=false         # pulse strip on top, rendered in the foreground
-declare -A DASHBOARD_COLUMN=()
 
 dashboard_register_components() {
   DASHBOARD_BODY=()
   DASHBOARD_STATUS=()
-  DASHBOARD_COLUMN=()
   DASHBOARD_PULSE=false
   if config_enabled COMPONENT_PULSE;   then DASHBOARD_PULSE=true; fi
-  if config_enabled COMPONENT_GITHUB;  then DASHBOARD_BODY+=(github:github_render); DASHBOARD_COLUMN[github]=1; fi
-  if config_enabled COMPONENT_JIRA;    then DASHBOARD_BODY+=(jira:jira_render);     DASHBOARD_COLUMN[jira]=2;   fi
-  if config_enabled COMPONENT_BREW;    then DASHBOARD_BODY+=(brew:brew_render);     DASHBOARD_COLUMN[brew]=2;   fi
+  if config_enabled COMPONENT_GITHUB;  then DASHBOARD_BODY+=(github:github_render); fi
+  if config_enabled COMPONENT_JIRA;    then DASHBOARD_BODY+=(jira:jira_render);     fi
+  if config_enabled COMPONENT_BREW;    then DASHBOARD_BODY+=(brew:brew_render);     fi
   if config_enabled COMPONENT_VERSION; then DASHBOARD_STATUS+=(version:version_render); fi
 }
 
@@ -97,54 +92,20 @@ dashboard_measure() {
   DASHBOARD_LINES=$lines
 }
 
-# dashboard_layout — fill DASHBOARD_LAYOUT with one entry per screen column
-# (space separated component names, stacked top to bottom) and REFRESH_WIDTH
-# with each panel's content width. The pulse strip spans the full width above.
-DASHBOARD_LAYOUT=()
+# dashboard_layout — fill DASHBOARD_STACK with the body panels, top to bottom,
+# and REFRESH_WIDTH with each panel's content width. Every panel, the pulse
+# strip included, spans the full terminal width.
+DASHBOARD_STACK=()
 dashboard_layout() {
-  local entry name col wide=false
-  local -a order=()
-  local -A members=()
-  DASHBOARD_LAYOUT=()
+  local entry name
+  DASHBOARD_STACK=()
   REFRESH_WIDTH=()
-  if (( DASHBOARD_COLS >= DASHBOARD_WIDE_COLUMNS )); then wide=true; fi
   for entry in ${DASHBOARD_BODY[@]+"${DASHBOARD_BODY[@]}"}; do
     name="${entry%%:*}"
-    col=1
-    if [[ $wide == true ]]; then col=${DASHBOARD_COLUMN[$name]:-1}; fi
-    if [[ -z ${members[$col]+set} ]]; then order+=("$col"); members[$col]=''; fi
-    members[$col]+="${members[$col]:+ }$name"
-  done
-  for col in ${order[@]+"${order[@]}"}; do DASHBOARD_LAYOUT+=("${members[$col]}"); done
-
-  local i
-  local -a col_names=()
-  for i in "${!DASHBOARD_LAYOUT[@]}"; do
-    dashboard_column_width "${#DASHBOARD_LAYOUT[@]}" "$i"
-    read -ra col_names <<<"${DASHBOARD_LAYOUT[i]}"
-    for name in "${col_names[@]}"; do REFRESH_WIDTH[$name]=$(( UI_REPLY - 4 )); done
+    DASHBOARD_STACK+=("$name")
+    REFRESH_WIDTH[$name]=$(( DASHBOARD_COLS - 4 ))
   done
   REFRESH_WIDTH[pulse]=$(( DASHBOARD_COLS - 4 ))
-}
-
-# dashboard_column_width <columns> <index> — UI_REPLY: outer width of that
-# column. Columns are one space apart. With several, the first (the busiest
-# source) gets DASHBOARD_MAIN_PERCENT of the width, the rest share what's left;
-# the last one takes the rounding remainder.
-dashboard_column_width() {
-  local count="$1" index="$2" usable main rest each
-  usable=$(( DASHBOARD_COLS - (count - 1) ))
-  if (( count == 1 )); then UI_REPLY=$usable; return 0; fi
-  main=$(( usable * DASHBOARD_MAIN_PERCENT / 100 ))
-  rest=$(( usable - main ))
-  each=$(( rest / (count - 1) ))
-  if (( index == 0 )); then
-    UI_REPLY=$main
-  elif (( index == count - 1 )); then
-    UI_REPLY=$(( rest - each * (count - 2) ))
-  else
-    UI_REPLY=$each
-  fi
 }
 
 # --- Panels ------------------------------------------------------------------
@@ -225,8 +186,8 @@ dashboard_panel_height() {
   UI_REPLY=$total
 }
 
-# dashboard_column_height <names...> — UI_REPLY: outer height of the stack.
-dashboard_column_height() {
+# dashboard_stack_height <names...> — UI_REPLY: outer height of the stack.
+dashboard_stack_height() {
   local name total=0
   for name in "$@"; do
     dashboard_panel_height "$name"
@@ -236,7 +197,7 @@ dashboard_column_height() {
 }
 
 # _dashboard_fit_used — sets the caller's `used`: lines the stack takes at the
-# current keeps. Reads dashboard_fit_column's locals (bash dynamic scope).
+# current keeps. Reads dashboard_fit_stack's locals (bash dynamic scope).
 _dashboard_fit_used() {
   local i
   used=$base
@@ -246,11 +207,11 @@ _dashboard_fit_used() {
   done
 }
 
-# dashboard_fit_column <height> <names...> — trim table rows until the stack
+# dashboard_fit_stack <height> <names...> — trim table rows until the stack
 # fits height. Every table is capped at the same row count, the largest cap
 # that fits, so long lists shrink first and short ones keep everything. Lines
 # left over go back one row at a time, in priority (registry) order.
-dashboard_fit_column() {
+dashboard_fit_stack() {
   local height="$1"; shift
   local name i cap=0 total used grown cost
   local -a sec_name=() sec_rows=() sec_head=() sec_keep=() rows heads keep
@@ -262,7 +223,7 @@ dashboard_fit_column() {
       if (( rows[i] > cap )); then cap=${rows[i]}; fi
     done
   done
-  dashboard_column_height "$@"
+  dashboard_stack_height "$@"
   total=$UI_REPLY
   if (( total <= height || ${#sec_rows[@]} == 0 )); then return 0; fi
 
@@ -348,71 +309,35 @@ dashboard_box() {
     ${body[@]+"${body[@]}"}
 }
 
-# dashboard_build_frame — the whole body: pulse on top, then the columns side
-# by side, every column fitted to the same height. The last panel of a shorter
-# column stretches so all columns end on the same line.
+# dashboard_build_frame — the whole body: pulse on top, then every panel full
+# width, stacked and fitted to the terminal height.
 dashboard_build_frame() {
-  local name i j height=0 budget=0 width outer last tallest=0 out
-  local -a col_names=() lines=() column=() col_text=() col_width=()
+  local name budget lines_n=0
+  local -a lines=()
 
   if [[ $DASHBOARD_PULSE == true ]]; then
     dashboard_parse_panel pulse
     dashboard_panel_height pulse
     mapfile -t lines < <(dashboard_box pulse "$DASHBOARD_COLS" $(( UI_REPLY + 2 )))
     printf '%s\n' "${lines[@]}"
-    budget=-${#lines[@]}
+    lines_n=${#lines[@]}
   fi
-  if (( ${#DASHBOARD_LAYOUT[@]} == 0 )); then return 0; fi
+  if (( ${#DASHBOARD_STACK[@]} == 0 )); then return 0; fi
 
-  for i in "${!DASHBOARD_LAYOUT[@]}"; do
-    read -ra col_names <<<"${DASHBOARD_LAYOUT[i]}"
-    for name in "${col_names[@]}"; do dashboard_parse_panel "$name"; done
-    dashboard_column_height "${col_names[@]}"
-    if (( UI_REPLY > height )); then height=$UI_REPLY; fi
-  done
+  for name in "${DASHBOARD_STACK[@]}"; do dashboard_parse_panel "$name"; done
 
   # Leave room for the status bar, the blank line under it and the line the
   # cursor rests on (plus the shell prompt in single-render mode).
   if [[ $DASHBOARD_FIT_HEIGHT == true ]] && (( DASHBOARD_LINES > 0 )); then
-    budget=$(( budget + DASHBOARD_LINES - 3 ))
+    budget=$(( DASHBOARD_LINES - 3 - lines_n ))
     if (( DASHBOARD_REFRESH_MINUTES == 0 )); then budget=$(( budget - 1 )); fi
-    if (( height > budget )); then height=$budget; fi
+    dashboard_fit_stack "$budget" "${DASHBOARD_STACK[@]}"
   fi
 
-  for i in "${!DASHBOARD_LAYOUT[@]}"; do
-    read -ra col_names <<<"${DASHBOARD_LAYOUT[i]}"
-    dashboard_column_width "${#DASHBOARD_LAYOUT[@]}" "$i"
-    width=$UI_REPLY
-    dashboard_fit_column "$height" "${col_names[@]}"
-    dashboard_column_height "${col_names[@]}"
-    local stretch=$(( height - UI_REPLY ))
-    if (( stretch < 0 )); then stretch=0; fi
-    column=()
-    last=$(( ${#col_names[@]} - 1 ))
-    for j in "${!col_names[@]}"; do
-      dashboard_panel_height "${col_names[j]}"
-      outer=$(( UI_REPLY + 2 ))
-      if (( j == last )); then outer=$(( outer + stretch )); fi
-      mapfile -t lines < <(dashboard_box "${col_names[j]}" "$width" "$outer")
-      column+=("${lines[@]}")
-    done
-    if (( ${#column[@]} > tallest )); then tallest=${#column[@]}; fi
-    col_text+=("$(printf '%s\n' "${column[@]}")")
-    col_width+=("$width")
+  for name in "${DASHBOARD_STACK[@]}"; do
+    dashboard_panel_height "$name"
+    dashboard_box "$name" "$DASHBOARD_COLS" $(( UI_REPLY + 2 ))
   done
-
-  # A column with nothing left to trim can still be taller than the rest; the
-  # others are padded with blank space under their last panel.
-  local -a grid=()
-  for i in "${!col_text[@]}"; do
-    mapfile -t column <<<"${col_text[i]}"
-    printf -v out '%*s' "${col_width[i]}" ''
-    for (( j = 0; j < tallest; j++ )); do
-      if (( i > 0 )); then grid[j]+=' '; fi
-      grid[j]+="${column[j]:-$out}"
-    done
-  done
-  printf '%s\n' "${grid[@]}"
 }
 
 # --- Status bar --------------------------------------------------------------

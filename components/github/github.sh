@@ -58,9 +58,15 @@ github_state_text() {
   if (( $# > 1 )); then UI_REPLY+=" $UI_MUTED+$(( $# - 1 ))$UI_RESET"; fi
 }
 
+# Sections share one column grid (ui_table_group) so State / Age / Repo / #
+# and the titles line up from table to table.
 github_render() {
-  local rc=0 sep=''
   ui_panel_title "$UI_ICON_GITHUB" "GitHub"
+  ui_table_group _github_render_features
+}
+
+_github_render_features() {
+  local rc=0 sep=''
   if config_enabled FEATURE_GITHUB_API_STATUS; then
     github_api_status_check || rc=1
   fi

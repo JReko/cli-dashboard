@@ -192,23 +192,25 @@ demo_github_issues_assigned_payload() {
     --arg t3 "$(_demo_ago '1 day')" \
     --arg t4 "$(_demo_ago '9 days')" \
     --arg t5 "$(_demo_ago '16 days')" \
-    'def issue($n; $title; $t; $labels): {
+    'def issue($n; $title; $t; $labels; $status): {
         number: $n,
         title: $title,
         url: "https://github.com/acme/ops-issues/issues/\($n)",
         updatedAt: $t,
         repository: {nameWithOwner: "acme/ops-issues"},
-        labels: {nodes: ($labels | map({name: .}))}
+        labels: {nodes: ($labels | map({name: .}))},
+        projectItems: {nodes: (if $status == null then []
+          else [{fieldValueByName: {name: $status}}] end)}
       };
     {
       data: {
         search: {
           nodes: [
-            issue(58; "Rotate the widget-api database credentials"; $t1; ["task", "ai-in-progress"]),
-            issue(55; "Nightly backup job exits 0 when the upload fails"; $t2; ["bug", "ai-problem-detected"]),
-            issue(51; "Raise the widget-worker memory limit to 1 GiB"; $t3; ["enhancement", "ai-ready"]),
-            issue(47; "Find out why staging deploys take 20 minutes"; $t4; ["investigation"]),
-            issue(39; "Upgrade the log shipper to the next major version"; $t5; ["task", "blocked"])
+            issue(58; "Rotate the widget-api database credentials"; $t1; ["task", "ai-in-progress"]; "In progress"),
+            issue(55; "Nightly backup job exits 0 when the upload fails"; $t2; ["bug", "ai-problem-detected"]; "In review"),
+            issue(51; "Raise the widget-worker memory limit to 1 GiB"; $t3; ["enhancement", "ai-ready"]; "Todo"),
+            issue(47; "Find out why staging deploys take 20 minutes"; $t4; ["investigation"]; "Backlog"),
+            issue(39; "Upgrade the log shipper to the next major version"; $t5; ["task", "blocked"]; null)
           ]
         }
       }

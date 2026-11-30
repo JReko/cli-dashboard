@@ -15,7 +15,7 @@ brew install coreutils gh git jq ankitpokhrel/jira-cli/jira-cli
 ## Env vars
 
 ```bash
-export GH_TOKEN="<github token>"
+export GH_TOKEN="<github token>"   # classic PAT: repo, read:project
 export JIRA_API_TOKEN="<atlassian api token>"
 export JIRA_HOST="https://<your-org>.atlassian.net"
 jira init   # one-time, writes ~/.config/.jira/.config.yml
@@ -55,17 +55,13 @@ Toggles:
 - `DASHBOARD_DEMO=true|false` — render mock payloads instead of hitting APIs
 - `COMPONENT_<NAME>=true|false` — enable/disable a component
 - `FEATURE_<COMPONENT>_<NAME>=true|false` — enable/disable a single feature
-- `DASHBOARD_WIDE_COLUMNS` — terminal width (cols) at/above which the panels
-  split into two columns: GitHub left, Jira + Homebrew stacked right (default `140`)
-- `DASHBOARD_MAIN_PERCENT` — share of the width the left column gets in wide mode
-  (default `55`)
 - `DASHBOARD_FIT_HEIGHT=true|false` — trim table rows so the whole frame fits the
   terminal height, hidden rows shown as `+N more` (default `true`)
 - `GITHUB_ISSUES_REPO` — `owner/repo` the GitHub "My issues" table is scoped to,
   e.g. your team's issue tracker (default empty = every repo). Private repo
   names belong in `config.local.sh`
 - `BREW_COMPACT=true|false` — Homebrew as one inline line per feature instead of
-  the version table (default `false`)
+  the version table (default `true`)
 - `PULSE_HISTORY_FILE` — where the review-queue trend is kept (default
   `~/Library/Caches/cli-dashboard/review_history`)
 
@@ -77,11 +73,10 @@ Each component is a rounded panel, title set in the border, status badge on
 the right (e.g. `✔ @octocat`). Order is by urgency: the Pulse strip, GitHub
 (review requests, then my issues, then my PRs), Jira, Homebrew last.
 
-- **Fits one window.** Pulse spans the top. On terminals ≥
-  `DASHBOARD_WIDE_COLUMNS` GitHub takes the left column and Jira + Homebrew
-  stack on the right; narrower, everything stacks. Size is read from the tty
-  (`stty size`), so it's right even inside the refresh loop. Long titles
-  truncate with `…`. Resizing (`SIGWINCH`) re-renders at the new size.
+- **Fits one window.** Every panel spans the full width, stacked Pulse →
+  GitHub → Jira → Homebrew, so titles and summaries get the room. Size is
+  read from the tty (`stty size`), so it's right even inside the refresh loop.
+  Long titles truncate with `…`. Resizing (`SIGWINCH`) re-renders at the new size.
 - **Height-aware.** With `DASHBOARD_FIT_HEIGHT`, tables are trimmed to a shared
   row cap so nothing scrolls off; leftover lines go back in priority order
   (GitHub first). Hidden rows show as `+N more`; a table cut to zero rows keeps
@@ -155,9 +150,12 @@ when behind it shows `⚠ <current> → <latest>`. Toggle with
 
 ## Columns
 
-GitHub tables drop the most common repo owner (`acme/widget` → `widget`);
-other owners stay visible. When a title doesn't fit, Repo (and Author) are
-truncated first, down to 14 chars, before the title gives up any width.
+GitHub tables share one grid (`ui_table_group`): each leads with
+`State · Age · Repo · #`, those columns take the widest width across the three
+tables, and every Title starts at the same column. Tables drop the most common
+repo owner (`acme/widget` → `widget`); other owners stay visible. When a title
+doesn't fit, Repo (and Author) are truncated first, down to 14 chars, before
+the title gives up any width.
 
 ### Awaiting my review
 
@@ -174,9 +172,13 @@ Publishes `review_count`, `review_oldest_secs`.
 Open issues assigned to me, in `GITHUB_ISSUES_REPO` (every repo when unset).
 Sorted by what needs me: `ai-problem-detected` → `blocked` → untriaged →
 `ai-ready` → `ai-in-progress`; recently updated first within a group. Age is
-since last update: yellow > 7d, red > 14d. Repo column only shows when issues
-span several repos.
+since last update: yellow > 7d, red > 14d. Columns: State, Age, Repo, Issue,
+then Status and Type, then Title.
 
+- **Status**: the issue's project board column (Projects v2 `Status` field —
+  `Todo`, `In progress`, `In review`…); cyan in progress, blue in review, muted
+  todo/backlog. Hidden when no issue is on a board. Needs `read:project` on
+  `GH_TOKEN` (checked at startup).
 - **State**: red `needs me` (`ai-problem-detected`) · red `blocked` · green
   `ai-ready` · cyan `agent working` (`ai-in-progress`) · blank when untriaged.
 - **Type**: `bug` (yellow) · `enhancement` · `task` · `investigation`; hidden
@@ -247,10 +249,10 @@ components/pulse/     summary strip, built from other components' ui_metric
 ## Add a component
 
 1. `mkdir components/<name>`
-2. Create `components/<name>/<feature>.sh` — public fn `<name>_<feature>_check`. Print a `ui_feature_header`, then rows (cells via `ui_cell`, tab-separated) piped into `ui_table`; fit to `$UI_WIDTH` (`ui_table` marks its header and rows so the dashboard can trim them to fit the height; column spec `Name[:r][:flex][:shrink]`: one `flex` column takes leftover width, `shrink` columns give theirs up to it first). On failure print `ui_feature_error`
+2. Create `components/<name>/<feature>.sh` — public fn `<name>_<feature>_check`. Print a `ui_feature_header`, then rows (cells via `ui_cell`, tab-separated) piped into `ui_table`; fit to `$UI_WIDTH` (`ui_table` marks its header and rows so the dashboard can trim them to fit the height; column spec `Name[:r][:flex][:shrink]`: one `flex` column takes leftover width, `shrink` columns give theirs up to it first). On failure print `ui_feature_error`. To line columns up across a component's tables, render its features through `ui_table_group <fn>`
 3. Create `components/<name>/<name>.sh` — calls `ui_panel_title` (and optionally `ui_panel_badge`), sources feature(s), gates each with `config_enabled FEATURE_<NAME>_<FEATURE>`, collects their exit status and returns non-zero if any failed (that's what the status bar flags)
 4. Add `COMPONENT_<NAME>=true` and `FEATURE_<NAME>_<FEATURE>=true` to `config.sh`
-5. Source the orchestrator from `dashboard.sh` and add `<name>:<name>_render` to `dashboard_register_components` gated on `COMPONENT_<NAME>`, with a `DASHBOARD_COLUMN[<name>]` (`1` = left, `2` = right on wide terminals; same number stacks). Anything it writes to stdout is the section; stderr is treated as a leak and logged
+5. Source the orchestrator from `dashboard.sh` and add `<name>:<name>_render` to `dashboard_register_components` gated on `COMPONENT_<NAME>` (registry order = stack order, top to bottom). Anything it writes to stdout is the section; stderr is treated as a leak and logged
 6. If new external CLI / env var: add to `requirements.sh`
 7. Add a `demo_<name>_<feature>_payload` mock to `lib/demo.sh` and branch the feature on `config_enabled DASHBOARD_DEMO`
 8. Optional: publish numbers with `ui_metric` and add a meter in `components/pulse/meters.sh`

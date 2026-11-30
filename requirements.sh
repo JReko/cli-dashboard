@@ -41,6 +41,18 @@ requirements_check() {
     return 1
   fi
 
+  # The "My issues" Status column reads Projects v2 fields. Classic PATs list
+  # their scopes in X-OAuth-Scopes; fine-grained tokens don't, so skip those.
+  if config_enabled COMPONENT_GITHUB && config_enabled FEATURE_GITHUB_ISSUES_ASSIGNED; then
+    local scopes
+    scopes=$(gh api -i user 2>/dev/null | sed -n 's/^[Xx]-[Oo][Aa]uth-[Ss]copes: *//p' | tr -d '\r') || scopes=''
+    if [[ -n $scopes && ! ", $scopes," =~ ,\ (read:)?project, ]]; then
+      printf '%s GH_TOKEN lacks the read:project scope (needed for issue Status)\n' "$(ui_paint "$UI_KO" "$UI_ICON_KO")" >&2
+      printf '%s Add it at: %s\n' "$(ui_paint "$UI_MUTED" "·")" "$(ui_paint "$UI_INFO" "https://github.com/settings/tokens")" >&2
+      return 1
+    fi
+  fi
+
   if [[ -z "${JIRA_API_TOKEN:-}" ]]; then
     printf '%s JIRA_API_TOKEN env var not set\n' "$(ui_paint "$UI_KO" "$UI_ICON_KO")" >&2
     return 1
