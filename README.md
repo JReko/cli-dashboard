@@ -130,6 +130,11 @@ status bar moves while a cycle is in flight:
 
 When every component has reported, the whole frame is swapped in one repaint.
 
+Press `r` between refreshes to refresh now instead of waiting out the interval
+(the status bar shows `r refresh now`). Keys pressed while a cycle is in flight
+are ignored. Only when running in a terminal; keyboard echo is off while the
+dashboard runs and restored on exit.
+
 Failures are named in the status bar; the offending section keeps its own error
 line, and the full output goes to `~/Library/Logs/cli-dashboard/dashboard.log`.
 
@@ -240,6 +245,7 @@ lib/ui.sh             colors, icons, spinner, screen control, panels, ui_table,
                       truncation, age coloring, bars/sparklines, ui_metric
 lib/log.sh            append-only error log + JSON payload guard
 lib/demo.sh           fake payloads used when DASHBOARD_DEMO=true
+tests/shellcheck.sh   lint gate, run by CI
 components/<name>/
   <name>.sh           orchestrator: sources features, exposes <name>_render
   <feature>.sh        one feature, one public <component>_<feature>_check fn
@@ -256,4 +262,13 @@ components/pulse/     summary strip, built from other components' ui_metric
 6. If new external CLI / env var: add to `requirements.sh`
 7. Add a `demo_<name>_<feature>_payload` mock to `lib/demo.sh` and branch the feature on `config_enabled DASHBOARD_DEMO`
 8. Optional: publish numbers with `ui_metric` and add a meter in `components/pulse/meters.sh`
-9. `shellcheck -x dashboard.sh config.sh requirements.sh lib/*.sh components/**/*.sh`
+9. `./tests/shellcheck.sh`
+
+## Test
+
+```bash
+brew install shellcheck
+./tests/shellcheck.sh   # lints every tracked *.sh, non-zero on any finding
+```
+
+CI (`.github/workflows/ci.yml`) runs it on every PR and push to `master`.

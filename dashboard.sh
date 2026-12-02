@@ -51,6 +51,9 @@ DASHBOARD_FAILED=()           # component names that failed last cycle
 DASHBOARD_TOTAL=0             # components in the last cycle
 DASHBOARD_SHUTDOWN=false
 DASHBOARD_SLEEP_PID=''
+DASHBOARD_WAKE=false          # set by SIGWINCH to cut the interactive sleep short
+DASHBOARD_KEYS=false          # stdin is a tty: `r` triggers a refresh
+DASHBOARD_STTY=''             # tty settings to restore on exit
 
 DASHBOARD_COLS=80             # terminal width the current layout was built for
 DASHBOARD_LINES=0             # terminal height; 0 = unknown, nothing is trimmed
@@ -376,6 +379,9 @@ dashboard_status_line() {
     segments+=("$(ui_paint "$UI_DIM$UI_MUTED" 'single render')")
   else
     segments+=("$(ui_paint "$UI_DIM$UI_MUTED" "refresh every ${DASHBOARD_REFRESH_MINUTES}m")")
+    if [[ $DASHBOARD_KEYS == true && -z $spinner ]]; then
+      segments+=("$(ui_paint "$UI_DIM$UI_MUTED" 'r refresh now')")
+    fi
   fi
   segment=$(dashboard_failure_segment)
   if [[ -n $segment ]]; then segments+=("$segment"); fi
@@ -485,10 +491,39 @@ dashboard_render_pulse() {
 
 # --- Loop --------------------------------------------------------------------
 
-# Sleep the refresh interval. Backgrounded and waited on rather than run in the
+# dashboard_keys_init — on a tty, turn keyboard echo off (keys typed mid-refresh
+# would otherwise smear over the frame) and enable the `r` refresh key.
+dashboard_keys_init() {
+  if [[ ! -t 0 || ! -t 1 ]]; then return 0; fi
+  DASHBOARD_STTY=$(stty -g) || return 0
+  stty -echo
+  DASHBOARD_KEYS=true
+}
+
+dashboard_keys_restore() {
+  if [[ -n $DASHBOARD_STTY ]]; then stty "$DASHBOARD_STTY" 2>/dev/null || true; fi
+  DASHBOARD_STTY=''
+}
+
+# Sleep the refresh interval, returning early on `r` or a resize.
+#
+# On a tty it polls stdin one second at a time with `read -t`, so a keypress is
+# picked up instantly and a resize within a second. Keys pressed during the
+# refresh are dropped first so a stray `r` doesn't trigger a second cycle.
+#
+# Off a tty the sleep is backgrounded and waited on rather than run in the
 # foreground: bash defers traps until a foreground child exits, so a plain
 # `sleep 300` would sit on a SIGTERM for up to five minutes.
 dashboard_sleep() {
+  local deadline=$(( SECONDS + $1 )) key=''
+  DASHBOARD_WAKE=false
+  if [[ $DASHBOARD_KEYS == true ]]; then
+    while read -rsn1 -t 0.01 key; do :; done
+    while [[ $DASHBOARD_WAKE == false ]] && (( SECONDS < deadline )); do
+      if read -rsn1 -t 1 key && [[ $key == [rR] ]]; then return 0; fi
+    done
+    return 0
+  fi
   sleep "$1" &
   DASHBOARD_SLEEP_PID=$!
   wait "$DASHBOARD_SLEEP_PID" 2>/dev/null || true
@@ -498,6 +533,7 @@ dashboard_sleep() {
 # On resize, cut the sleep short so the next cycle re-lays out at the new
 # width. Mid-refresh resizes are picked up by the cycle after.
 dashboard_on_winch() {
+  DASHBOARD_WAKE=true
   if [[ -n $DASHBOARD_SLEEP_PID ]]; then kill "$DASHBOARD_SLEEP_PID" 2>/dev/null || true; fi
 }
 
@@ -509,6 +545,7 @@ dashboard_shutdown() {
   # Repaint the settled frame so the shell prompt lands below the dashboard
   # rather than on top of the status bar we were animating.
   if [[ -t 1 ]] && (( DASHBOARD_REFRESH_MINUTES > 0 )); then dashboard_paint; fi
+  dashboard_keys_restore
   ui_cursor_show
 }
 
@@ -526,6 +563,7 @@ dashboard_loop() {
   fi
 
   ui_cursor_hide
+  dashboard_keys_init
   DASHBOARD_FRAME="  $(ui_paint "$UI_MUTED" 'Fetching…')"
   dashboard_paint
   while true; do
