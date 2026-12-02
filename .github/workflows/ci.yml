@@ -17,11 +17,12 @@ jobs:
   shellcheck:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Install shellcheck
+      - uses: actions/checkout@v5
+      - name: Install bash and shellcheck
         run: |
           set -E
-          brew install shellcheck
+          brew install bash shellcheck
+          bash --version | head -n 1
       - name: Lint
         run: |
           set -E
