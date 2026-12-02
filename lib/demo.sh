@@ -97,11 +97,38 @@ demo_github_prs_review_requested_payload() {
               repository: {nameWithOwner: "acme/widget"},
               mergeable: "MERGEABLE",
               commits: {nodes: [{commit: {statusCheckRollup: {state: "FAILURE"}}}]}
+            },
+            {
+              number: 9,
+              title: "Already merged, still in the search index",
+              url: "https://github.com/acme/widget/pull/9",
+              createdAt: $t4,
+              author: {login: "hubot"},
+              repository: {nameWithOwner: "acme/widget"},
+              mergeable: "UNKNOWN",
+              commits: {nodes: [{commit: {statusCheckRollup: {state: "SUCCESS"}}}]},
+              state: "MERGED"
+            },
+            {
+              number: 7,
+              title: "Already reviewed, still in the search index",
+              url: "https://github.com/acme/widget/pull/7",
+              createdAt: $t4,
+              author: {login: "hubot"},
+              repository: {nameWithOwner: "acme/widget"},
+              mergeable: "MERGEABLE",
+              commits: {nodes: [{commit: {statusCheckRollup: {state: "SUCCESS"}}}]},
+              reviewRequests: {nodes: []}
             }
           ]
         }
       }
-    }'
+    }
+    # Live fields. The last two nodes are what a lagging search index returns.
+    | .data.viewer = {login: "octocat"}
+    | .data.search.nodes |= map(
+        {state: "OPEN", isDraft: false,
+         reviewRequests: {nodes: [{requestedReviewer: {login: "octocat"}}]}} + .)'
 }
 
 demo_github_prs_authored_payload() {
@@ -178,11 +205,28 @@ demo_github_prs_authored_payload() {
               commits: {nodes: [{commit: {statusCheckRollup: {state: "NONE"}}}]},
               latestReviews: {nodes: []},
               reviewRequests: {totalCount: 0}
+            },
+            {
+              number: 77,
+              title: "Already merged, still in the search index",
+              url: "https://github.com/acme/widget/pull/77",
+              createdAt: $t4,
+              isDraft: false,
+              state: "MERGED",
+              repository: {nameWithOwner: "acme/widget"},
+              mergeable: "UNKNOWN",
+              reviewDecision: "APPROVED",
+              commits: {nodes: [{commit: {statusCheckRollup: {state: "SUCCESS"}}}]},
+              latestReviews: {nodes: [{state: "APPROVED"}]},
+              reviewRequests: {totalCount: 0}
             }
           ]
         }
       }
-    }'
+    }
+    # Live fields. The last node is what a lagging search index returns.
+    | .data.viewer = {login: "octocat"}
+    | .data.search.nodes |= map({state: "OPEN"} + .)'
 }
 
 demo_github_issues_assigned_payload() {
@@ -210,11 +254,17 @@ demo_github_issues_assigned_payload() {
             issue(55; "Nightly backup job exits 0 when the upload fails"; $t2; ["bug", "ai-problem-detected"]; "In review"),
             issue(51; "Raise the widget-worker memory limit to 1 GiB"; $t3; ["enhancement", "ai-ready"]; "Todo"),
             issue(47; "Find out why staging deploys take 20 minutes"; $t4; ["investigation"]; "Backlog"),
-            issue(39; "Upgrade the log shipper to the next major version"; $t5; ["task", "blocked"]; null)
+            issue(39; "Upgrade the log shipper to the next major version"; $t5; ["task", "blocked"]; null),
+            issue(36; "Closed, still in the search index"; $t2; ["task"]; "Done") + {state: "CLOSED"},
+            issue(33; "Reassigned, still in the search index"; $t2; ["task"]; "Todo")
+              + {assignees: {nodes: [{login: "hubot"}]}}
           ]
         }
       }
-    }'
+    }
+    # Live fields. The last two issues are what a lagging search index returns.
+    | .data.viewer = {login: "octocat"}
+    | .data.search.nodes |= map({state: "OPEN", assignees: {nodes: [{login: "octocat"}]}} + .)'
 }
 
 demo_jira_assigned_issues_payload() {

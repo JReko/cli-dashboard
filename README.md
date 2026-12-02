@@ -162,6 +162,11 @@ repo owner (`acme/widget` → `widget`); other owners stay visible. When a title
 doesn't fit, Repo (and Author) are truncated first, down to 14 chars, before
 the title gives up any width.
 
+GitHub search lags: merged/closed PRs and issues keep matching `is:open` for
+half an hour or more, and so do PRs I already reviewed. Each GitHub query also
+reads the live `state`, review requests or assignees and drops what the index
+got wrong (`github_live_nodes`), so a merge shows on the next refresh.
+
 ### Awaiting my review
 
 Oldest first. Age: yellow > 1d, red > 3d.

@@ -29,7 +29,7 @@ github_prs_authored_check() {
     search(query: "is:pr is:open author:@me", type: ISSUE, first: 50) {
       nodes {
         ... on PullRequest {
-          number title url createdAt isDraft
+          number title url createdAt isDraft state
           repository { nameWithOwner }
           mergeable
           reviewDecision
@@ -48,6 +48,7 @@ github_prs_authored_check() {
     ui_feature_error "My PRs"
     return 1
   fi
+  payload=$(github_live_nodes "$payload" 'open')
 
   count=$(jq '.data.search.nodes | length' <<<"$payload")
   local total_open blocked ready

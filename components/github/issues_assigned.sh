@@ -17,10 +17,12 @@ github_issues_assigned_check() {
   local query search payload count show_status show_type
   # shellcheck disable=SC2016 # $q is a GraphQL variable, not a shell one
   query='query($q: String!) {
+    viewer { login }
     search(query: $q, type: ISSUE, first: 50) {
       nodes {
         ... on Issue {
-          number title url updatedAt
+          number title url updatedAt state
+          assignees(first: 20) { nodes { login } }
           repository { nameWithOwner }
           labels(first: 20) { nodes { name } }
           projectItems(first: 5) {
@@ -48,6 +50,9 @@ github_issues_assigned_check() {
     ui_feature_error "My issues"
     return 1
   fi
+  # The issue's own `state` is replaced by its label state below, so filter first.
+  # shellcheck disable=SC2016 # $me is a jq variable
+  payload=$(github_live_nodes "$payload" 'open and assigned($me)')
 
   # One label per issue for its state and one for its type; jq picks the most
   # urgent state when several are set. Status is the first board that sets one.

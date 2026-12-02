@@ -31,6 +31,28 @@ GITHUB_REPO_JQ_DEFS='
     | if startswith($owner + "/") then .[($owner | length) + 1:] else . end;
 '
 
+# --- Live filter --------------------------------------------------------------
+# Search answers from GitHub's search index, which lags: merged/closed PRs and
+# issues keep matching `is:open` for half an hour or more, and so do PRs whose
+# review request is gone (I already reviewed). The node fields themselves are
+# live, so every query also asks for state, review requests or assignees plus
+# `viewer { login }`, and github_live_nodes drops what the index got wrong.
+# shellcheck disable=SC2016 # jq source; $me is a jq variable
+GITHUB_LIVE_JQ_DEFS='
+  def open: .state == "OPEN";
+  def review_requested($me): any(.reviewRequests.nodes[].requestedReviewer // {};
+    .login == $me or has("slug"));
+  def assigned($me): any(.assignees.nodes[]; .login == $me);
+'
+
+# github_live_nodes <payload> <jq_select> — the payload with search nodes cut
+# to those passing jq_select, which can use the defs above and $me (viewer).
+github_live_nodes() {
+  jq "$GITHUB_LIVE_JQ_DEFS"'
+    (.data.viewer.login // "") as $me
+    | .data.search.nodes |= map(select('"$2"'))' <<<"$1"
+}
+
 # --- State column -------------------------------------------------------------
 # One "State" column in words instead of an icon per check. Callers collect
 # painted parts most-important first; only the first is spelled out, the rest

@@ -8,10 +8,14 @@
 github_prs_review_requested_check() {
   local query payload count
   query='query {
+    viewer { login }
     search(query: "is:pr is:open review-requested:@me draft:false", type: ISSUE, first: 50) {
       nodes {
         ... on PullRequest {
-          number title url createdAt
+          number title url createdAt state isDraft
+          reviewRequests(first: 50) {
+            nodes { requestedReviewer { ... on User { login } ... on Team { slug } } }
+          }
           author { login }
           repository { nameWithOwner }
           mergeable
@@ -28,6 +32,8 @@ github_prs_review_requested_check() {
     ui_feature_error "Awaiting my review"
     return 1
   fi
+  # shellcheck disable=SC2016 # $me is a jq variable
+  payload=$(github_live_nodes "$payload" 'open and (.isDraft | not) and review_requested($me)')
 
   count=$(jq '.data.search.nodes | length' <<<"$payload")
   ui_metric review_count "$count"
