@@ -38,6 +38,8 @@ source "${DASHBOARD_DIR}/components/github/github.sh"
 source "${DASHBOARD_DIR}/components/pulse/pulse.sh"
 # shellcheck source=components/jira/jira.sh
 source "${DASHBOARD_DIR}/components/jira/jira.sh"
+# shellcheck source=components/ssh/ssh.sh
+source "${DASHBOARD_DIR}/components/ssh/ssh.sh"
 # shellcheck source=components/version/version.sh
 source "${DASHBOARD_DIR}/components/version/version.sh"
 
@@ -72,6 +74,7 @@ dashboard_register_components() {
   if config_enabled COMPONENT_PULSE;   then DASHBOARD_PULSE=true; fi
   if config_enabled COMPONENT_GITHUB;  then DASHBOARD_BODY+=(github:github_render); fi
   if config_enabled COMPONENT_JIRA;    then DASHBOARD_BODY+=(jira:jira_render);     fi
+  if config_enabled COMPONENT_SSH;     then DASHBOARD_BODY+=(ssh:ssh_render);       fi
   if config_enabled COMPONENT_BREW;    then DASHBOARD_BODY+=(brew:brew_render);     fi
   if config_enabled COMPONENT_VERSION; then DASHBOARD_STATUS+=(version:version_render); fi
 }

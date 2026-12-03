@@ -43,6 +43,8 @@ if [[ -n "${UI_NO_NERDFONT:-}" ]]; then
   UI_ICON_TICKET='#'
   UI_ICON_ISSUE='(o)'
   UI_ICON_PULSE='~'
+  UI_ICON_SSH='[ssh]'
+  UI_ICON_PLUG='<>'
   UI_SPINNER=('|' '/' '-' $'\\')
   UI_ICON_PRIO_HIGHEST='^^'
   UI_ICON_PRIO_HIGH='^'
@@ -71,6 +73,8 @@ else
   UI_ICON_TICKET=$'\xef\x85\x85'           # nf-fa-ticket
   UI_ICON_ISSUE=$'\xef\x90\x9b'            # nf-oct-issue_opened
   UI_ICON_PULSE=$'\xef\x88\x9e'            # nf-fa-heartbeat
+  UI_ICON_SSH=$'\xef\x84\xa0'              # nf-fa-terminal
+  UI_ICON_PLUG=$'\xef\x87\xa6'             # nf-fa-plug
   UI_SPINNER=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)  # braille dots
   UI_ICON_PRIO_HIGHEST='⇈'
   UI_ICON_PRIO_HIGH='↑'

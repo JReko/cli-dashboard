@@ -19,7 +19,7 @@ DASHBOARD_REFRESH_MINUTES=5
 DASHBOARD_REFRESH_TIMEOUT_SECONDS=60
 
 # --- Layout ------------------------------------------------------------------
-# Every panel spans the full terminal width, stacked GitHub → Jira → Homebrew.
+# Every panel spans the full terminal width, stacked GitHub → Jira → SSH → Homebrew.
 
 # Trim table rows ("+N more") so the whole dashboard fits the terminal height.
 DASHBOARD_FIT_HEIGHT=true
@@ -44,6 +44,7 @@ COMPONENT_BREW=true
 COMPONENT_GITHUB=true
 COMPONENT_JIRA=true
 COMPONENT_PULSE=true
+COMPONENT_SSH=true
 COMPONENT_VERSION=true
 
 # --- Features ----------------------------------------------------------------
@@ -56,6 +57,7 @@ FEATURE_GITHUB_PRS_REVIEW_REQUESTED=true
 FEATURE_JIRA_ASSIGNED_ISSUES=true
 FEATURE_PULSE_METERS=true
 FEATURE_PULSE_TREND=true
+FEATURE_SSH_TUNNELS=true
 FEATURE_VERSION_UPDATE_CHECK=true
 
 # --- Helper ------------------------------------------------------------------
