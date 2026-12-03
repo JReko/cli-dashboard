@@ -71,10 +71,10 @@ Honors `NO_COLOR=1` and `UI_NO_NERDFONT=1`.
 
 Each component is a rounded panel, title set in the border, status badge on
 the right (e.g. `✔ @octocat`). Order is by urgency: the Pulse strip, GitHub
-(review requests, then my issues, then my PRs), Jira, Homebrew last.
+(review requests, then my issues, then my PRs), Jira, SSH, Homebrew last.
 
 - **Fits one window.** Every panel spans the full width, stacked Pulse →
-  GitHub → Jira → Homebrew, so titles and summaries get the room. Size is
+  GitHub → Jira → SSH → Homebrew, so titles and summaries get the room. Size is
   read from the tty (`stty size`), so it's right even inside the refresh loop.
   Long titles truncate with `…`. Resizing (`SIGWINCH`) re-renders at the new size.
 - **Height-aware.** With `DASHBOARD_FIT_HEIGHT`, tables are trimmed to a shared
@@ -226,6 +226,22 @@ apart from to-do.
 | P      | `⇈` highest (red) · `↑` high (yellow) · `=` medium · `↓` low; hidden when every row is medium/unset |
 | Status | cyan in progress · green done · muted otherwise |
 | Age    | since last update; yellow > 7d, red > 14d (in-progress only) |
+
+### SSH tunnels
+
+SSH tunnels listening on this machine right now, sorted by local port. Found
+with `lsof` (TCP ports `ssh` processes listen on) and `ps` (uptime and command
+line), both stock macOS. Running tunnels only: nothing is declared, a closed
+tunnel just disappears.
+
+| Column | Meaning |
+| ------ | ------- |
+| Local  | `:port`; yellow with the bind address (`*:8443`) when reachable beyond loopback |
+| Target | `host:port` from the matching `-L` · cyan `SOCKS proxy` for `-D` · muted `ssh config` when the forward isn't on the command line (`LocalForward`) |
+| Via    | host ssh connects to, user dropped |
+| Up     | process uptime |
+
+Remote forwards (`-R`) listen on the far side and don't show.
 
 ### Homebrew
 

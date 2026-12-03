@@ -288,3 +288,36 @@ demo_pulse_trend_payload() {
     printf '%s %s\n' "$(gdate -d "-$(( n - 1 - i )) days" +%F)" "${series[i]}"
   done
 }
+
+# What `lsof -nP -a -c '/^ssh$/' -iTCP -sTCP:LISTEN -Fpn` prints: a p<pid> line,
+# then f<fd> / n<addr> per listening socket. 15432 listens on IPv4 and IPv6.
+demo_ssh_tunnels_payload() {
+  cat <<'LSOF'
+p4242
+f5
+n127.0.0.1:15432
+f6
+n[::1]:15432
+p4310
+f4
+n127.0.0.1:13306
+f5
+n127.0.0.1:16379
+p5120
+f5
+n127.0.0.1:1080
+p6001
+f5
+n*:8443
+LSOF
+}
+
+# What `ps -o pid=,etime=,command= -p <pids>` prints for the pids above.
+demo_ssh_tunnels_ps_payload() {
+  cat <<'PS'
+ 4242    02:14:07 ssh -fN -L 15432:db.internal.example.com:5432 bastion.example.com
+ 4310 1-03:22:51 ssh -N -L 13306:mysql.internal.example.com:3306 -L 16379:cache.internal.example.com:6379 octocat@jump.example.com
+ 5120       41:09 ssh -fND 1080 proxy.example.com
+ 6001       05:33 ssh -N dev-box
+PS
+}

@@ -2,7 +2,8 @@
 # requirements.sh — validate runtime deps and env at startup.
 
 requirements_check() {
-  # cmd:formula — gdate ships in coreutils; jira lives in a tap.
+  # cmd:formula — gdate ships in coreutils; jira lives in a tap. lsof and ps
+  # (ssh tunnels) ship with macOS, so they aren't listed.
   # Demo mode skips real CLIs/tokens; only gdate + jq are needed for mock payloads.
   local required
   if config_enabled DASHBOARD_DEMO; then
