@@ -55,8 +55,16 @@ Toggles:
 - `DASHBOARD_DEMO=true|false` — render mock payloads instead of hitting APIs
 - `COMPONENT_<NAME>=true|false` — enable/disable a component
 - `FEATURE_<COMPONENT>_<NAME>=true|false` — enable/disable a single feature
-- `DASHBOARD_FIT_HEIGHT=true|false` — trim table rows so the whole frame fits the
-  terminal height, hidden rows shown as `+N more` (default `true`)
+- `DASHBOARD_FIT_HEIGHT=true|false` — squeeze the frame into the terminal
+  height: drop optional lines (gaps between GitHub sections, Jira bar and
+  legend, Homebrew spacer), fold Pulse to one line, then trim table rows,
+  hidden rows shown as `+N more` (default `true`)
+- `DASHBOARD_COLUMNS=auto|always|never` — GitHub left, Jira/SSH/Homebrew right.
+  `auto` stays stacked while everything fits without cutting a row, switches to
+  columns when it doesn't (default `auto`)
+- `DASHBOARD_SIDE_WIDTH` — right column width in columns mode (default `64`)
+- `DASHBOARD_MAIN_MIN_WIDTH` — narrowest left column worth splitting for; below
+  it, stay stacked (default `110`)
 - `GITHUB_ISSUES_REPO` — `owner/repo` the GitHub "My issues" table is scoped to,
   e.g. your team's issue tracker (default empty = every repo). Private repo
   names belong in `config.local.sh`
@@ -73,18 +81,25 @@ Each component is a rounded panel, title set in the border, status badge on
 the right (e.g. `✔ @octocat`). Order is by urgency: the Pulse strip, GitHub
 (review requests, then my issues, then my PRs), Jira, SSH, Homebrew last.
 
-- **Fits one window.** Every panel spans the full width, stacked Pulse →
-  GitHub → Jira → SSH → Homebrew, so titles and summaries get the room. Size is
-  read from the tty (`stty size`), so it's right even inside the refresh loop.
-  Long titles truncate with `…`. Resizing (`SIGWINCH`) re-renders at the new size.
-- **Height-aware.** With `DASHBOARD_FIT_HEIGHT`, tables are trimmed to a shared
-  row cap so nothing scrolls off; leftover lines go back in priority order
-  (GitHub first). Hidden rows show as `+N more`; a table cut to zero rows keeps
-  only its feature header and count.
+- **Fits one window.** Pulse on top. Below it, panels stack full width
+  (GitHub → Jira → SSH → Homebrew) so titles and summaries get the room; when
+  the stack can't fit without cutting rows and the terminal is wide enough,
+  GitHub moves to a left column and Jira/SSH/Homebrew to a right one
+  (`DASHBOARD_COLUMNS`). The shorter column's last panel stretches to line the
+  bottoms up. Size is read from the tty (`stty size`), so it's right even inside
+  the refresh loop. Long titles truncate with `…`. Resizing (`SIGWINCH`)
+  re-renders at the new size; a layout switch re-renders the cycle once at the
+  new widths.
+- **Height-aware.** With `DASHBOARD_FIT_HEIGHT`, optional lines go first, then
+  Pulse folds to one line, then tables are trimmed to a shared row cap so
+  nothing scrolls off; leftover lines go back in priority order (GitHub first).
+  Hidden rows show as `+N more`, even when a table is cut to zero rows.
 - **Quiet by default.** Healthy state is muted; only problems get color
   (failing CI, conflicts, changes requested). Ages go yellow → red as they
   get stale.
-- **Empty sections collapse** to one muted `Title · none` line.
+- **Empty sections collapse** to one muted `Title · none` line. A panel whose
+  features are all empty collapses to a one-line rule:
+  `╶─ SSH · Tunnels · none ──╴`.
 - **Words over icons.** PR tables have one `State` column in plain words
   (`CI failing`, `conflict`, `ready to merge`, `1/3 approved`, `draft`);
   healthy rows leave it blank. Pulse bars run green → yellow → red as they
@@ -104,7 +119,9 @@ A full-width strip on top that sums up the rest:
 In progress counts Jira in-progress tickets plus my GitHub issues labelled
 `ai-in-progress`.
 
-Meters sit in one row; too narrow for that, they become a list. Right of
+Meters sit in one row; too narrow for that, they become a list. Short on
+height, Pulse folds to one line (`PULSE_COMPACT`): label, value, a short bar,
+caption if it fits, no trend. Right of
 the meters, when there's room (dropped otherwise): the review queue over 14 days as a
 sparkline, today highlighted, once at least 3 days are recorded (hidden
 before that). Each refresh overwrites today's line in
@@ -271,10 +288,10 @@ components/pulse/     summary strip, built from other components' ui_metric
 ## Add a component
 
 1. `mkdir components/<name>`
-2. Create `components/<name>/<feature>.sh` — public fn `<name>_<feature>_check`. Print a `ui_feature_header`, then rows (cells via `ui_cell`, tab-separated) piped into `ui_table`; fit to `$UI_WIDTH` (`ui_table` marks its header and rows so the dashboard can trim them to fit the height; column spec `Name[:r][:flex][:shrink]`: one `flex` column takes leftover width, `shrink` columns give theirs up to it first). On failure print `ui_feature_error`. To line columns up across a component's tables, render its features through `ui_table_group <fn>`
+2. Create `components/<name>/<feature>.sh` — public fn `<name>_<feature>_check`. Print a `ui_feature_header`, then rows (cells via `ui_cell`, tab-separated) piped into `ui_table`; fit to `$UI_WIDTH` (`ui_table` marks its header and rows so the dashboard can trim them to fit the height; column spec `Name[:r][:flex][:shrink]`: one `flex` column takes leftover width, `shrink` columns give theirs up to it first). On failure print `ui_feature_error`. To line columns up across a component's tables, render its features through `ui_table_group <fn>`. Lines prefixed with `$UI_OPT_MARK` are optional: the dashboard drops them first when short on height
 3. Create `components/<name>/<name>.sh` — calls `ui_panel_title` (and optionally `ui_panel_badge`), sources feature(s), gates each with `config_enabled FEATURE_<NAME>_<FEATURE>`, collects their exit status and returns non-zero if any failed (that's what the status bar flags)
 4. Add `COMPONENT_<NAME>=true` and `FEATURE_<NAME>_<FEATURE>=true` to `config.sh`
-5. Source the orchestrator from `dashboard.sh` and add `<name>:<name>_render` to `dashboard_register_components` gated on `COMPONENT_<NAME>` (registry order = stack order, top to bottom). Anything it writes to stdout is the section; stderr is treated as a leak and logged
+5. Source the orchestrator from `dashboard.sh` and add `<name>:<name>_render` to `dashboard_register_components` gated on `COMPONENT_<NAME>` (registry order = stack order, top to bottom; set its side in `DASHBOARD_COLUMN`, `1` = left, `2` = right). Anything it writes to stdout is the section; stderr is treated as a leak and logged
 6. If new external CLI / env var: add to `requirements.sh`
 7. Add a `demo_<name>_<feature>_payload` mock to `lib/demo.sh` and branch the feature on `config_enabled DASHBOARD_DEMO`
 8. Optional: publish numbers with `ui_metric` and add a meter in `components/pulse/meters.sh`

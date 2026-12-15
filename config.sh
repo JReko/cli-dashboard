@@ -19,10 +19,21 @@ DASHBOARD_REFRESH_MINUTES=5
 DASHBOARD_REFRESH_TIMEOUT_SECONDS=60
 
 # --- Layout ------------------------------------------------------------------
-# Every panel spans the full terminal width, stacked GitHub → Jira → SSH → Homebrew.
+# Panels stack full width, GitHub → Jira → SSH → Homebrew, so titles get the room.
 
-# Trim table rows ("+N more") so the whole dashboard fits the terminal height.
+# Make the whole dashboard fit the terminal height: drop optional lines (gaps
+# between sections, the Jira status bar), fold the pulse strip to one line,
+# then trim table rows ("+N more").
 DASHBOARD_FIT_HEIGHT=true
+
+# Two columns on wide terminals: GitHub on the left, Jira / SSH / Homebrew
+# stacked on the right.
+#   auto   — only when the full-width stack can't fit without trimming rows
+#   always — whenever the terminal is wide enough
+#   never  — always the full-width stack
+DASHBOARD_COLUMNS=auto
+DASHBOARD_SIDE_WIDTH=64       # right column's width, borders included
+DASHBOARD_MAIN_MIN_WIDTH=110  # narrower left column than this → stay stacked
 
 # Homebrew as one line of names per feature instead of the installed → latest
 # table. Saves rows for the issue tables in the full-width stack.
