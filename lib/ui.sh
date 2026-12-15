@@ -6,9 +6,6 @@
 # All UI_* vars are consumed by sourcing scripts; shellcheck can't see that.
 # shellcheck disable=SC2034
 
-# ui_strip matches escape sequences with extended globs.
-shopt -s extglob
-
 # --- Palette (Catppuccin Mocha) -----------------------------------------------
 UI_RESET=$'\e[0m'
 UI_BOLD=$'\e[1m'
@@ -124,6 +121,15 @@ UI_ROW_MARK="${UI_PANEL_MARK}R"
 # Prefix on a table's column-header row: dropped along with every row under it.
 UI_HEAD_MARK="${UI_PANEL_MARK}H"
 
+# Prefix on a line that is nice to have (a gap between sections, a breakdown
+# bar): the dashboard drops these from a panel that doesn't fit before it cuts
+# any table row.
+UI_OPT_MARK="${UI_PANEL_MARK}O"
+
+# Prefix ui_feature_header puts on an empty feature's "Title · none" line. A
+# panel holding nothing else collapses to a single rule line.
+UI_EMPTY_MARK="${UI_PANEL_MARK}E"
+
 # Cell separator for ui_table / ui_inline_list: "<color>\x1f<text>[\x1f<url>]".
 UI_CELL=$'\x1f'
 
@@ -147,12 +153,20 @@ ui_cell() {
 }
 
 # ui_strip <text> — sets UI_REPLY to text minus SGR colors and OSC 8 links, i.e.
-# what the terminal actually shows. Pure bash: called per line, per frame.
+# what the terminal actually shows. Pure bash: called per line, per frame. A
+# scan from escape to escape, not an extglob substitution: that one is
+# quadratic and took over a second on a single gradient bar.
 ui_strip() {
-  local s="$1"
-  s=${s//$'\e['*([0-9;])m/}
-  s=${s//$'\e]8;;'*([!$'\e'])$'\e\\'/}
-  UI_REPLY="$s"
+  local s="$1" out=''
+  while [[ $s == *$'\e'* ]]; do
+    out+="${s%%$'\e'*}"
+    s="${s#*$'\e'}"
+    case $s in
+      '['*) s="${s#*m}" ;;           # SGR: ends at the m
+      ']'*) s="${s#*$'\e\\'}" ;;     # OSC 8: ends at ST, ESC + backslash
+    esac
+  done
+  UI_REPLY="$out$s"
 }
 
 # ui_truncate <text> <width> — sets UI_REPLY to plain text cut to width with "…".
@@ -309,12 +323,13 @@ ui_sparkline() {
 # --- Feature headers ----------------------------------------------------------
 
 # ui_feature_header <icon> <title> <count> — "<icon> Title  N". An empty
-# feature collapses to one muted "Title · none" line; callers skip the body.
+# feature collapses to one muted "Title · none" line (UI_EMPTY_MARK'd); callers
+# skip the body.
 ui_feature_header() {
   local icon="$1" title="$2" count="$3"
   if (( count == 0 )); then
-    printf '%s%s %s %s·%s none%s\n' \
-      "$UI_MUTED" "$icon" "$title" "$UI_MUTED" "$UI_MUTED" "$UI_RESET"
+    printf '%s%s%s %s %s·%s none%s\n' \
+      "$UI_EMPTY_MARK" "$UI_MUTED" "$icon" "$title" "$UI_MUTED" "$UI_MUTED" "$UI_RESET"
     return 0
   fi
   printf '%s%s%s %s%s%s%s  %s%s%s%s\n' \
@@ -681,4 +696,27 @@ ui_panel() {
 
   ui_repeat '─' $(( width - 2 ))
   printf '%s╰%s╯%s\n' "$b" "$UI_REPLY" "$UI_RESET"
+}
+
+# ui_panel_rule <width> <title> <badge> <summary> — a panel with nothing to
+# show, as one muted rule line: "╶─ Title · summary ──── badge ─╴". The
+# summary, then the badge, are dropped when the line can't hold them.
+ui_panel_rule() {
+  local width="$1" title="$2" badge="$3" summary="$4" title_len badge_len sum_len fill
+  local b="$UI_MUTED"
+  ui_strip "$title"; title_len=${#UI_REPLY}
+  ui_strip "$badge"; badge_len=${#UI_REPLY}
+  sum_len=${#summary}
+  fill=$(( width - 6 - title_len - sum_len - 3 - badge_len - 2 ))
+  if (( fill < 1 )); then summary='' sum_len=0; fi
+  fill=$(( width - 6 - title_len - (sum_len ? sum_len + 3 : 0) - badge_len - 2 ))
+  if (( fill < 1 )); then badge='' badge_len=0; fi
+  fill=$(( width - 6 - title_len - (sum_len ? sum_len + 3 : 0) - (badge_len ? badge_len + 2 : 0) ))
+  if (( fill < 1 )); then fill=1; fi
+  ui_repeat '─' "$fill"
+  printf '%s╶─ %s%s%s' "$b" "$UI_SUBTLE" "$title" "$UI_RESET"
+  if [[ -n $summary ]]; then printf ' %s· %s%s' "$b" "$summary" "$UI_RESET"; fi
+  printf ' %s%s' "$b" "$UI_REPLY"
+  if [[ -n $badge ]]; then printf ' %s%s ' "$badge" "$b"; fi
+  printf '─╴%s\n' "$UI_RESET"
 }

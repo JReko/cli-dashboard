@@ -65,6 +65,7 @@ github_render() {
   ui_table_group _github_render_features
 }
 
+# The blank line between sections is optional: dropped when the panel is short.
 _github_render_features() {
   local rc=0 sep=''
   if config_enabled FEATURE_GITHUB_API_STATUS; then
@@ -72,12 +73,12 @@ _github_render_features() {
   fi
   if config_enabled FEATURE_GITHUB_PRS_REVIEW_REQUESTED; then
     github_prs_review_requested_check || rc=1
-    sep=$'\n'
+    sep="$UI_OPT_MARK"$'\n'
   fi
   if config_enabled FEATURE_GITHUB_ISSUES_ASSIGNED; then
     printf '%s' "$sep"
     github_issues_assigned_check || rc=1
-    sep=$'\n'
+    sep="$UI_OPT_MARK"$'\n'
   fi
   if config_enabled FEATURE_GITHUB_PRS_AUTHORED; then
     printf '%s' "$sep"

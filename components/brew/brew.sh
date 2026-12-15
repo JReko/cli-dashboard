@@ -82,7 +82,7 @@ brew_render() {
     brew_outdated_packages_check || rc=1
   fi
   if config_enabled FEATURE_BREW_OUTDATED_CASKS; then
-    if ! config_enabled BREW_COMPACT; then printf '\n'; fi
+    if ! config_enabled BREW_COMPACT; then printf '%s\n' "$UI_OPT_MARK"; fi
     brew_outdated_casks_check || rc=1
   fi
   return "$rc"

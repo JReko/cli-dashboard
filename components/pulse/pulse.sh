@@ -20,11 +20,17 @@ source "${PULSE_COMPONENT_DIR}/trend.sh"
 # Trend block width: 14 one-column bars with a gap between each.
 PULSE_TREND_WIDTH=$(( PULSE_TREND_DAYS * 2 - 1 ))
 
+# PULSE_COMPACT=true squeezes the strip into one line: meters only, no trend.
+# The dashboard picks it when the frame is short on height.
 pulse_render() {
   local -a meters=() trend=()
   local meter_width=$UI_WIDTH show_trend=false side=false i line pad
 
   ui_panel_title "$UI_ICON_PULSE" "Pulse"
+  if [[ ${PULSE_COMPACT:-false} == true ]]; then
+    if config_enabled FEATURE_PULSE_METERS; then pulse_meters_render "$UI_WIDTH" compact; fi
+    return 0
+  fi
   if config_enabled FEATURE_PULSE_TREND; then
     pulse_trend_record
     mapfile -t trend < <(pulse_trend_render)

@@ -139,7 +139,8 @@ _jira_assigned_issues_breakdown() {
     if [[ -n $legend ]]; then legend+='   '; fi
     legend+="$color$UI_BOX_ON$UI_RESET $UI_MUTED${names[i]} ${counts[i]}$UI_RESET"
   done
-  printf '  %s\n  %s\n' "$bar" "$legend"
+  # Both lines repeat the Status column: optional, dropped first when short.
+  printf '%s  %s\n%s  %s\n' "$UI_OPT_MARK" "$bar" "$UI_OPT_MARK" "$legend"
 }
 
 _jira_assigned_issues_row() {

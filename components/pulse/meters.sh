@@ -43,10 +43,10 @@ _pulse_sum() {
   UI_REPLY="$sum"
 }
 
-# pulse_meters_render <width> — meters side by side in one row, or one per line
-# when the row doesn't fit.
+# pulse_meters_render <width> [compact] — meters side by side in one row, or
+# one per line when the row doesn't fit. compact: everything on one line.
 pulse_meters_render() {
-  local width="$1" m="$UI_MUTED" r="$UI_RESET" caption n
+  local width="$1" mode="${2:-}" m="$UI_MUTED" r="$UI_RESET" caption n
   local -a blocks=()
 
   if _pulse_has review_count; then
@@ -96,6 +96,11 @@ pulse_meters_render() {
     return 0
   fi
 
+  if [[ $mode == compact ]]; then
+    _pulse_meters_line "$width" "${blocks[@]}"
+    return 0
+  fi
+
   local cols=$(( (width + 3) / (PULSE_METER_MIN + 3) )) col_width i j k
   if (( cols < ${#blocks[@]} )); then
     _pulse_meters_list "$width" "${blocks[@]}"
@@ -141,4 +146,30 @@ _pulse_meters_list() {
     printf '%s%s%s%s  %s%*s%s  %s  %s\n' "$UI_SUBTLE" "$a" "$UI_RESET" "$pad" \
       "$UI_BOLD$UI_TEXT" "$value_w" "$b" "$UI_RESET" "$UI_REPLY" "$e"
   done
+}
+
+# Mini bar of the one-line strip.
+PULSE_COMPACT_BAR=6
+
+# _pulse_meters_line <width> <block>... — one line, a slot per meter:
+# "label value ━━──── caption". A caption that doesn't fit its slot is
+# dropped.
+_pulse_meters_line() {
+  local width="$1"; shift
+  local slot=$(( (width - 3 * ($# - 1)) / $# )) block out='' part cells pad a b c d e
+  for block in "$@"; do
+    IFS='|' read -r _ a b c d e <<<"$block"
+    cells=0
+    if (( d > 0 )); then cells=$(( (c * PULSE_COMPACT_BAR + d - 1) / d )); fi
+    ui_bar "$cells" "$PULSE_COMPACT_BAR"
+    part="$UI_SUBTLE$a$UI_RESET $UI_BOLD$UI_TEXT$b$UI_RESET $UI_REPLY"
+    _ui_visible_len "$part  $e"
+    if (( UI_REPLY <= slot )); then part+="  $e"; fi
+    _ui_visible_len "$part"
+    pad=''
+    if (( UI_REPLY < slot )); then printf -v pad '%*s' $(( slot - UI_REPLY )) ''; fi
+    if [[ -n $out ]]; then out+='   '; fi
+    out+="$part$pad"
+  done
+  printf '%s\n' "${out%"${out##*[! ]}"}"
 }
